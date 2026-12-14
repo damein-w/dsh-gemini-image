@@ -56,7 +56,7 @@ paid plan or a different backend is a better fit for batch generation.
 ## Install
 
 ```bash
-git clone https://github.com/<you>/dsh-gemini-image.git
+git clone https://github.com/damein-w/dsh-gemini-image.git
 ```
 
 Then in DSH: **Plugins → Add plugin → local directory**, and pick the cloned
