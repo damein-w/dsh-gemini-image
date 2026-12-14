@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "Gemini 生图",
+    "description": "新增 generate_image 和 edit_image 两个工具，通过后台独立 Chrome 驱动 gemini.google.com 生成或修改图片。生成会开一个新对话，改图会回到上一轮对话继续，风格和构图更稳定。图片会直接显示在对话里，同时保存在会话工作目录的 generated-images/ 下。需要在该独立 profile 里一次性登录 Google，本机需要有 Chrome/Chromium 和 python3。只有提示词会发送给 Gemini。注意：这是对 Gemini 网页版的非官方包装，与 Google 无关、未获其认可；它依赖网页 DOM，而自动化使用网页版受 Google 服务条款约束。关闭插件后两个工具随即消失。",
+    "detail": "docs/DETAIL.zh.md"
+  },
+  "tools": {
+    "generate": "按提示词生成图片",
+    "edit": "基于已有图片继续修改"
+  }
+}

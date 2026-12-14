@@ -1,0 +1,18 @@
+# Runtime state, never publishable
+.gemini-last-conv
+generated-images/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

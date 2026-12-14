@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "Gemini image generation",
+    "description": "Adds generate_image and edit_image tools that drive a separate Chrome profile on gemini.google.com. Generation starts a fresh conversation; editing continues the previous one so style and composition stay consistent. Images are returned into the conversation and also saved under generated-images/ in the session working directory. Requires a one-time Google sign-in in the dedicated profile, a local Chrome/Chromium, and python3. Only the prompt text is sent to Gemini. This is an unofficial wrapper around the Gemini web app: it is not affiliated with or endorsed by Google, relies on the web UI's DOM, and automated use of the web app is governed by Google's Terms of Service. Turning the plugin off removes both tools.",
+    "detail": "docs/DETAIL.md"
+  },
+  "tools": {
+    "generate": "Generate an image from a prompt",
+    "edit": "Edit the last generated or supplied image"
+  }
+}

@@ -1,0 +1,187 @@
+# gemini-image-web
+
+A DeepSeek Harness (DSH) bundle that turns the Gemini web app into two agent
+tools: `generate_image` for new pictures and `edit_image` for changing one you
+already have.
+
+It drives a **separate, signed-in Chrome profile** over the Chrome DevTools
+Protocol. The browser window is moved off-screen, never takes focus, and never
+touches your everyday Chrome profile.
+
+## What you get
+
+| Tool | What it does |
+|---|---|
+| `generate_image` | New conversation → image from a prompt. Returns the image into the chat and saves a copy to `generated-images/` in the session working directory. |
+| `edit_image` | Continues the previous Gemini conversation, so style, composition, and lighting stay consistent. Optionally attaches a local file first. |
+
+Both tools return the raster as an attachment, so it appears in the
+conversation exactly like an uploaded image.
+
+## Requirements
+
+- DSH `^0.3.0-rc.1` (the `engines.dsh` field in `package.json`)
+- `python3` on `PATH` (standard library only, no pip packages)
+- Google Chrome, Chromium, or Microsoft Edge
+- A Google account that can generate images in Gemini
+
+## Install
+
+```bash
+git clone https://github.com/<you>/gemini-image-web.git
+```
+
+Then in DSH: **Plugins → Add plugin → local directory**, and pick the cloned
+folder. Or install from the agent side with `plugin_manager`
+`action: install_bundle` and the absolute directory as `target`.
+
+Once installed, the plugin is listed in **Plugins** with its own title,
+description, and icon. Turning the row off removes both tools immediately.
+
+## First run: sign in once
+
+The plugin owns a dedicated Chrome profile, separate from your daily browsing
+profile, at:
+
+```
+~/.dsh/gemini-image/chrome-profile
+```
+
+Google requires a real sign-in there, and a fresh automated window is often
+flagged with *"this browser or app may not be secure"*. The reliable sequence
+is a manual first launch outside the plugin's control:
+
+```bash
+# 1. Launch the dedicated profile as an ordinary browser window
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --user-data-dir="$HOME/.dsh/gemini-image/chrome-profile" \
+  https://gemini.google.com/app
+
+# 2. Sign in to Google in that window, and open one image-generation chat
+#    once so Google records the consent.
+
+# 3. Close the window.
+
+# 4. Check the plugin sees the session
+python3 scripts/status.py
+```
+
+`{"reachable": false}` simply means nothing is running on the debug port yet;
+the next generation starts it. `{"reachable": true, "signedIn": true}` means
+you are ready.
+
+> Passwords are never handled by this plugin. Sign-in happens in the Chrome
+> window; the plugin only reads the resulting session from that profile.
+
+## Configuration
+
+The bundle row `tool-gemini-image` in `cordis.patch.yml` accepts:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `python` | `python3` | Interpreter command that runs the driver. |
+| `chromePath` | auto-detect | Explicit Chrome/Chromium binary; the driver tries the usual macOS, Linux, and Windows locations. |
+| `profileDir` | `~/.dsh/gemini-image/chrome-profile` | Dedicated Chrome profile for the Gemini session. |
+| `port` | `9333` | DevTools port the background browser listens on. |
+| `outputDir` | session working directory | Where generated PNGs are written. Default is `<cwd>/generated-images`. |
+| `timeoutMs` | `420000` | Hard cap for one generation. |
+
+Override them in your profile patch, for example:
+
+```yaml
+- id: tool-gemini-image
+  name: '@local/gemini-image-web'
+  config:
+    python: /opt/homebrew/bin/python3
+    port: 9334
+```
+
+## Using the driver directly
+
+Everything the tools do is available from a shell, which makes it easy to
+script or debug:
+
+```bash
+python3 scripts/status.py                                   # health + sign-in check
+python3 scripts/gemini_image.py new "a red fox in snow" fox.png
+python3 scripts/gemini_image.py follow "make it dusk" fox-dusk.png
+python3 scripts/gemini_image.py follow "watercolor style" x.png --upload /path/photo.jpg
+python3 scripts/gemini_image.py conv                        # remembered conversation id
+```
+
+Each command prints exactly one JSON object on stdout and exits non-zero on
+failure.
+
+## The bundled skill
+
+`skill/gemini-image/SKILL.md` ships with the plugin: it is the operational
+playbook an agent should follow (continue the same conversation when editing,
+verify the image really changed, deliver it inline). Copy or symlink it into a
+skill directory the agent reads, for example:
+
+```bash
+mkdir -p ~/.dsh/skills
+cp -r skill/gemini-image ~/.dsh/skills/
+```
+
+## How it works
+
+```
+DSH tool call
+  └─ index.js                              validates args, knows file locations
+      └─ spawn python3 scripts/gemini_image.py
+          ├─ scripts/cdp.py                stdlib websocket + CDP client
+          ├─ drives gemini.google.com      type → send → wait for a new blob: image
+          └─ canvas → PNG                  written to generated-images/
+      └─ ctx.attachments.saveImages()      image appears in the conversation
+```
+
+State lives in `~/.dsh/plugin-gemini-image/` (remembered conversation id and
+the Chrome log). Set `GEMINI_IMAGE_STATE_DIR` to relocate it.
+
+## Known limitations
+
+- **Web UI churn.** The driver relies on the Gemini web DOM (button labels,
+  composer, image elements). A redesign can break it until the selectors are
+  updated.
+- **One profile, one session.** Concurrent generations against the same
+  profile fight over a single page; run them one at a time.
+- **Account quota.** Every generation spends the signed-in account's quota, and
+  Google's terms apply to automated use of the web app.
+- **Blob-only capture.** Only images rendered as `blob:` URLs are exported;
+  canvas-tainted uploads are deliberately ignored.
+- **No headless mode.** Gemini's anti-automation checks reject headless Chrome,
+  which is why the window exists but is parked off-screen.
+
+## Privacy
+
+The plugin sends your prompt text to `gemini.google.com` through the
+signed-in profile and nothing else. It does not read your daily browser
+profile, cookies, or files outside the dedicated profile, the output
+directory, and the state directory.
+
+## Disclaimer and acceptable use
+
+This is an **unofficial** wrapper. It is not affiliated with, endorsed by, or
+supported by Google, and it does not use any private API — it drives the
+ordinary Gemini web page in a browser you control.
+
+Please read before using it on an account you care about:
+
+- **Terms of service.** Automating the Gemini web interface may conflict with
+  Google's Terms of Service. Whether that applies to your use, and what it
+  costs you, is your call and your responsibility.
+- **Account risk.** Automated browsers can trip anti-abuse checks. Use an
+  account you are comfortable risking; a throwaway Google account is the safe
+  choice.
+- **Fragility.** The driver depends on the site's DOM and button labels. A
+  redesign will break it without warning; nothing here is guaranteed to keep
+  working.
+- **No warranty.** Provided under MIT, as-is, with no support commitment.
+
+Do not use this to generate content that violates Google's policies, to
+scrape or bulk-generate, or to circumvent rate limits or quotas.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
