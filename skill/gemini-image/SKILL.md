@@ -84,29 +84,42 @@ python3 scripts/gemini_image.py follow "把这张图改成水彩风格，保留�
 
 ## 验证出图成功的标志
 
-页面 `img` 元素 `naturalWidth > 1000`，没有被 `/avatar|profile|logo/` 过滤掉，且数量比发问前多。典型尺寸 2496×1664。
+插件的 `generate_image` / `edit_image` 已经内置了判定，不需要人工数图。它按身份确认：
+
+- 只认 `model-response` 里的 `blob:` 图（侧边栏缩略图和用户上传图都不算）
+- 用 `blob URL + 尺寸` 当身份，必须不在"发问前快照"里
+- 核对对话 ID；`follow` 会先确认页面停在目标对话上，否则拒绝改
+- 网页版拒绝出图（额度、限流、掉登录）时直接报错，不干等超时
+
+所以工具返回 `ok: true` 就说明图确实是这一轮生成的。
 
 ## 交付
 
 拿到图后直接用 `read_image` 查看确认，然后在回复里以 Markdown 图片形式展示，并说明保存路径。不要只给路径不展示。
 
-## 取图的铁律
+## 交付前必须自己看一眼图
 
-**不要用 `im[im.length - 1]` 取"最后一张"。** 页面里同时混着：
+工具能保证"图是本轮生成的"，但保证不了"图符合你的要求"。所以：
 
-- 用户上传的原图（`lh3.googleusercontent.com`，跨域，canvas 会污染，`toDataURL` 抛 SecurityError）
-- 历史生成的图（`blob:`）
-- 生成中的临时图
+- 取完**立即用 `read_image` 亲眼核对**：内容对不对、构图对不对、要改的地方改了没有
+- **只凭"工具返回成功"就交付，等于没验证**
 
-正确做法：只认 `blob:`，且必须是本轮新增的。
+这一步不能省。提示词理解偏差、模型自由发挥，都只有肉眼能发现。
+
+## 手动排查（仅当工具报错时）
+
+如果怀疑抓取逻辑本身有问题，可以自己看页面：
 
 ```js
-const im = [...document.querySelectorAll('img')]
+// 只认 blob:，且必须是 model-response 里的
+const im = [...document.querySelectorAll('model-response img')]
   .filter(i => i.naturalWidth > 1000 && (i.src || '').startsWith('blob:'));
 ```
 
-- 发送前先记下当前 blob 图数量，**只有数量增加才算新图**
-- 出图后**再等 3–5 秒**，等渲染稳定
-- 取完**立即用 `read_image` 亲眼核对内容**，确认改了没有、构图对不对
+页面里同时混着容易认错的图：
 
-**交付前必须自己看一眼图。** 只凭"页面上出现了一张大图"就交付，等于没验证。
+- 用户上传的原图（`lh3.googleusercontent.com`，跨域，canvas 会污染，`toDataURL` 抛 SecurityError）
+- 侧边栏的对话缩略图（同样是大图，但不在 `model-response` 里）
+- 其他对话的历史图
+
+**不要用 `im[im.length - 1]` 取"最后一张"**，也不要靠"数量变多"判断——SPA 导航会复用 DOM，数量可能不变或包含别的对话的图。
