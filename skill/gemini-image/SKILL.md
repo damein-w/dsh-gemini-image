@@ -1,9 +1,22 @@
 ---
 name: gemini-image
-description: 用 Gemini 网页版生成和修改图片。当用户要求"生成图片/画个图/文生图/出图"或"改一下这张图/去掉某元素/换个风格"时使用。通过后台独立 Chrome 驱动 Gemini 网页，不弹窗、不抢焦点、不碰用户日常浏览器。
+description: 用 Gemini 网页版生成和修改图片。当用户要求"生成图片/画个图/文生图/出图"或"改一下这张图/去掉某元素/换个风格"时使用。优先调用插件提供的 generate_image / edit_image 工具；通过后台独立 Chrome 驱动 Gemini 网页，不弹窗、不抢焦点、不碰用户日常浏览器。
 ---
 
 # Gemini 文生图 / 改图
+
+## 优先用工具，不要自己写脚本
+
+装了 `dsh-gemini-image` 插件后，直接调用这两个工具：
+
+| 工具 | 用途 |
+|---|---|
+| `generate_image` | 新对话生成图片 |
+| `edit_image` | 回到原对话修改已有图片（可带 `image` 参数上传本地图） |
+
+它们已经处理了找浏览器、等出图、确认图片身份、把图接进对话这些事。**不要自己拼 CDP 脚本去操作页面**——那样会绕开身份校验，容易抓到旧图。
+
+只有工具报错、需要排查底层问题时，才看后面的「手工排查」。
 
 ## 核心原则（最重要）
 
@@ -11,87 +24,34 @@ description: 用 Gemini 网页版生成和修改图片。当用户要求"生成�
 
 原因：Gemini 在同一对话里能看到自己此前生成的图，修改时风格、构图、光照一致性好得多；重新上传会让它"重新理解"图片，容易漂移。
 
-出图后脚本会自动记住对话 ID，`--follow` 会自动回到该对话。
-
-## 环境自检
-
-每次使用前先确认后台浏览器活着：
-
-```bash
-python3 scripts/status.py
-```
-
-输出 `{"reachable": true, "signedIn": true}` 即可直接用。`reachable: false` 表示后台浏览器没起来（第一次生成时会自动拉起）；`signedIn: false` 表示该 profile 还没登录 Google。
-
-## 启动浏览器
-
-后台独立 Chrome，窗口移出屏幕，与用户日常 Chrome 完全隔离，所以**不需要**关掉用户正在用的浏览器：
-
-```bash
-python3 scripts/gemini_image.py new "任意提示词" out.png
-```
-
-`new` 发现 9333 端口不通时会自动拉起：
-
-```
-<chrome> --user-data-dir=~/.dsh/gemini-image/chrome-profile \
-         --remote-debugging-port=9333 --no-first-run --no-default-browser-check \
-         --window-size=1280,900 --window-position=-2400,-2400 https://gemini.google.com/app
-```
-
-**沙箱注意**：如果宿主进程在沙箱里跑，Chrome 的 network service 会崩（日志出现 `sandbox initialization failed`），这时需要以更宽的权限运行。
-
-**登录态**：这个 profile 需要首次人工登录一次 Google，之后长期有效。首次登录步骤见仓库 README 的 “First run: sign in once”。
+`edit_image` 默认就回到上次出图的对话；要指定对话就传 `conversationId`。
 
 ## 生成新图
 
-```bash
-python3 scripts/gemini_image.py new "提示词，写清主体/风格/构图/光线" my-picture.png
-```
+调用 `generate_image`，`prompt` 写清主体、风格、构图、光线。
 
-输出 JSON：`{"ok": true, "path": "...", "bytes": N, "width": W, "height": H, "conversationId": "..."}`。
+输出会返回：`path`（保存路径）、`width`/`height`、`conversationId`。
 
 ## 修改已有图
 
-```bash
-# 在当前记住的对话里继续改（改图默认走这条）
-python3 scripts/gemini_image.py follow "把画面里所有人物去掉，其他元素保持完全不变" v2.png
+调用 `edit_image`：
 
-# 指定某个对话
-python3 scripts/gemini_image.py follow "换成夜景" v3.png --conv <conversationId>
-```
+- 只给 `prompt` → 改上次那轮对话的最新图
+- 给 `conversationId` → 改指定对话
+- 给 `image`（本地绝对路径）→ 先把这张图传进对话再改
 
-## 用户自己给图要改
-
-先上传，再在原对话里改：
-
-```bash
-python3 scripts/gemini_image.py follow "把这张图改成水彩风格，保留构图" out.png --upload /绝对路径/input.jpg
-```
-
-`--upload` 用 `DOM.setFileInputFiles` 塞进 Gemini 动态创建的 `input[type=file]`，不会弹系统文件框。
-
-## 坑与注意
-
-| 问题 | 处理 |
-|---|---|
-| 未登录时提示"似乎无法为您创建任何图片" | 必须登录。未登录 Gemini 直接拒绝出图 |
-| 登录时"此浏览器或应用可能不安全" | Google 对自动化环境的风控。用独立真实 Chrome 实例（脚本默认就是这么做的），人工登录一次 |
-| 点「上传文件」会弹系统文件框 | 用 `MutationObserver` 捕获动态创建的 `input[type=file]`，再用 `DOM.setFileInputFiles` 设值，不要真点 |
-| 沙箱内启动 Chrome 崩溃 | Chrome 需要能在沙箱外启动 |
-| 图片是 blob: URL 抓不到 | 用 canvas 重绘成 dataURL 再导出（脚本已实现） |
-| 对话 URL 里的 `utm_source` 参数 | 重新导航到 `https://gemini.google.com/app/<id>` 即可回到干净对话 |
+`prompt` 里要**明确说什么保持不变**，例如"其他元素保持完全不变"。
 
 ## 验证出图成功的标志
 
-插件的 `generate_image` / `edit_image` 已经内置了判定，不需要人工数图。它按身份确认：
+不用人工数图。工具按身份确认：
 
 - 只认 `model-response` 里的 `blob:` 图（侧边栏缩略图和用户上传图都不算）
 - 用 `blob URL + 尺寸` 当身份，必须不在"发问前快照"里
-- 核对对话 ID；`follow` 会先确认页面停在目标对话上，否则拒绝改
+- 核对对话 ID；改图会先确认页面停在目标对话上，否则拒绝
 - 网页版拒绝出图（额度、限流、掉登录）时直接报错，不干等超时
 
-所以工具返回 `ok: true` 就说明图确实是这一轮生成的。
+所以工具返回成功，就说明图确实是这一轮生成的。
 
 ## 交付
 
@@ -106,20 +66,45 @@ python3 scripts/gemini_image.py follow "把这张图改成水彩风格，保留�
 
 这一步不能省。提示词理解偏差、模型自由发挥，都只有肉眼能发现。
 
-## 手动排查（仅当工具报错时）
+## 首次使用前的准备
 
-如果怀疑抓取逻辑本身有问题，可以自己看页面：
+首次需要人工登录一次 Google，因为 Google 会拒绝全新的自动化会话。步骤见插件仓库 README 的 “First run: sign in once”。
+
+登录信息存在独立 profile（默认 `~/.dsh/gemini-image/chrome-profile`），与用户日常浏览器完全隔离。
+
+**沙箱注意**：Chrome 必须在沙箱外启动，否则它的 network service 会崩（日志出现 `sandbox initialization failed`）。
+
+## 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| 提示"似乎无法为您创建任何图片" | 该 profile 未登录 Google，先完成首次登录 |
+| 登录时"此浏览器或应用可能不安全" | Google 对自动化环境的风控，用独立真实 Chrome 实例人工登录一次 |
+| 工具报额度/限流 | 网页版拒绝了请求。免费账号每日额度会变动，等重置或用别的账号 |
+| 改图后图没变 | 确认 `prompt` 明确说了要改什么、什么不变；把图片用 `read_image` 看一眼再判断 |
+
+## 手工排查（仅当工具报错时）
+
+底层驱动脚本在**插件包目录**下（就是安装到 profile 时 link 的那个目录），不在本 skill 目录里。
+
+先用 `glob` / `grep` 工具找到 `dsh-gemini-image-plugin` 目录，确认里面有 `scripts/gemini_image.py`，再相对它执行：
+
+```bash
+# 假设已找到插件目录并存入变量，不要裸敲相对路径
+python3 "$PLUGIN_DIR/scripts/status.py"    # 健康检查 + 登录态
+python3 "$PLUGIN_DIR/scripts/gemini_image.py" conv   # 打印记住的对话 ID
+```
+
+如果直接检查页面，记住页面里混着容易认错的图：
+
+- 用户上传的原图（`lh3.googleusercontent.com`，跨域，canvas 污染，`toDataURL` 抛 SecurityError）
+- 侧边栏的对话缩略图（同样是大图，但不在 `model-response` 里）
+- 其他对话的历史图
 
 ```js
-// 只认 blob:，且必须是 model-response 里的
+// 只认 blob:，且必须在 model-response 里
 const im = [...document.querySelectorAll('model-response img')]
   .filter(i => i.naturalWidth > 1000 && (i.src || '').startsWith('blob:'));
 ```
-
-页面里同时混着容易认错的图：
-
-- 用户上传的原图（`lh3.googleusercontent.com`，跨域，canvas 会污染，`toDataURL` 抛 SecurityError）
-- 侧边栏的对话缩略图（同样是大图，但不在 `model-response` 里）
-- 其他对话的历史图
 
 **不要用 `im[im.length - 1]` 取"最后一张"**，也不要靠"数量变多"判断——SPA 导航会复用 DOM，数量可能不变或包含别的对话的图。
