@@ -1,7 +1,10 @@
-# gemini-image-web
+# dsh-gemini-image
 
-A DeepSeek Harness (DSH) bundle that turns the Gemini web app into two agent
-tools: `generate_image` for new pictures and `edit_image` for changing one you
+**Generate and edit images inside DeepSeek Harness, using a free Gemini account
+and your own browser — no API key required.**
+
+A DSH bundle that turns the Gemini web app into two agent tools:
+`generate_image` for new pictures and `edit_image` for changing one you
 already have.
 
 It drives a **separate, signed-in Chrome profile** over the Chrome DevTools
@@ -25,10 +28,35 @@ conversation exactly like an uploaded image.
 - Google Chrome, Chromium, or Microsoft Edge
 - A Google account that can generate images in Gemini
 
+## Free accounts and the daily quota
+
+You do **not** need an API key, a billing account, or a paid plan. A free
+Google account works, and free accounts get a **daily quota of image
+generations** on the Gemini web app.
+
+Two things worth knowing before you start:
+
+- **The number is not stable.** Google's own help pages and community
+  measurements disagree, and the allowance is described as adjusting with
+  demand — published figures have ranged from about 20 to 100 images a day
+  per free account, and Google has moved toward metering image generation by
+  compute rather than a flat count. Read any specific number as a snapshot,
+  not a promise.
+- **Editing spends the same quota as generating.** A change request in an
+  existing conversation costs one image generation.
+- **When you hit the limit**, the Gemini web app stops producing images.
+  Both tools detect the app's refusal and fail with a quota message instead of
+  waiting out the timeout. The allowance resets on Google's schedule; the
+  Gemini app shows the reset time, and **Settings → Usage** shows where you
+  stand.
+
+Practical consequence: this tool is fine for everyday ad-hoc images, and a
+paid plan or a different backend is a better fit for batch generation.
+
 ## Install
 
 ```bash
-git clone https://github.com/<you>/gemini-image-web.git
+git clone https://github.com/<you>/dsh-gemini-image.git
 ```
 
 Then in DSH: **Plugins → Add plugin → local directory**, and pick the cloned
@@ -90,7 +118,7 @@ Override them in your profile patch, for example:
 
 ```yaml
 - id: tool-gemini-image
-  name: '@local/gemini-image-web'
+  name: '@local/dsh-gemini-image'
   config:
     python: /opt/homebrew/bin/python3
     port: 9334

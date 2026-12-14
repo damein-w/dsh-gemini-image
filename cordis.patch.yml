@@ -1,6 +1,6 @@
 - insert:
     - id: tool-gemini-image
-      name: '@local/gemini-image-web'
+      name: '@local/dsh-gemini-image'
       config:
         python: python3
         port: 9333

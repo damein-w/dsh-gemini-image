@@ -1,5 +1,5 @@
 {
-  "name": "@local/gemini-image-web",
+  "name": "@local/dsh-gemini-image",
   "version": "1.0.0",
   "private": true,
   "type": "module",

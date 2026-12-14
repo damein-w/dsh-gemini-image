@@ -185,12 +185,6 @@ def _wait_ready(c, sid, want_composer=True):
     return False
 
 
-def _image_count(c, sid):
-    return json.loads(c.evaluate(sid, f"""
-    (()=>{{const im=[...document.querySelectorAll('img')].filter({IMAGE_FILTER});
-    return JSON.stringify({{n:im.length}});}})()"""))["n"]
-
-
 def _send(c, sid, text):
     filled = c.evaluate(sid, """
     (()=>{const ed=document.querySelector('div[role="textbox"][aria-label*="\u8f93\u5165\u63d0\u793a"]')
@@ -211,54 +205,131 @@ def _send(c, sid, text):
     if(!b)return 'no-send';if(b.disabled)return 'disabled';b.click();return 'sent';})()""")
 
 
-def _poll_image(c, sid, before, timeout_s):
-    """Wait until at least one *new* blaze image appears, then return its size.
+def _snapshot(c, sid):
+    """Describe the conversation's own generated images, in DOM order.
 
-    Counting alone is not enough: the page may still be rendering a
-    placeholder when the count grows. The caller re-reads and re-verifies.
+    Identity is the blob URL plus its position inside `model-response`. The
+    page is a single-page app: navigating between conversations reuses the DOM,
+    so a bare count can stay unchanged (or grow with another conversation's
+    history) while the images in it are entirely different. Only elements that
+    live inside a model response count, which excludes the sidebar's recent
+    chat thumbnails and any user upload.
+    """
+    raw = c.evaluate(sid, f"""
+    (()=>{{
+      const out=[];
+      document.querySelectorAll('model-response img').forEach(i=>{{
+        const src=i.src||'';
+        if(!src.startsWith('blob:'))return;
+        if(i.naturalWidth<=1000||i.naturalHeight<=600)return;
+        if(/avatar|profile|logo/i.test(src))return;
+        out.push({{src:src,w:i.naturalWidth,h:i.naturalHeight,alt:(i.alt||'').slice(0,120)}});
+      }});
+      return JSON.stringify({{
+        url:location.href,
+        conv:(location.pathname.match("[/]app[/]([0-9a-f]+)")||[null,null])[1],
+        images:out,
+        text:(document.body.innerText||'').slice(-4000)
+      }});
+    }})()""")
+    return json.loads(raw)
+
+
+def _image_keys(snap):
+    """Stable identity for each generated image in a snapshot."""
+    return [f"{i['src']}|{i['w']}x{i['h']}" for i in snap["images"]]
+
+
+def _new_images(snap, before_keys):
+    """Images present now that were not there before the prompt was sent."""
+    seen = set(before_keys or ())
+    return [i for i in snap["images"] if f"{i['src']}|{i['w']}x{i['h']}" not in seen]
+
+
+def _poll_image(c, sid, before_keys, before_conv, timeout_s, expect_new_conv):
+    """Wait for an image that demonstrably belongs to *this* generation.
+
+    Three independent facts must agree, because the page can silently drift to
+    another conversation after the prompt is sent:
+
+      1. the conversation id matches what was expected,
+      2. at least one `model-response` image is not in the pre-send snapshot,
+      3. no refusal text is showing.
+
+    A conversation switch alone is tolerated only when it is the switch from a
+    blank new-chat page to the conversation that chat was assigned.
     """
     deadline = time.time() + timeout_s
+    drift_since = None
     while time.time() < deadline:
         time.sleep(4)
-        r = c.evaluate(sid, f"""
-        (()=>{{const im=[...document.querySelectorAll('img')].filter({IMAGE_FILTER});
-        const big=im.filter(i=>i.naturalWidth>1000&&i.naturalHeight>600);
-        const sizes=big.map(i=>[i.naturalWidth,i.naturalHeight]);
-        return JSON.stringify({{n:im.length,big:sizes}});}})()""")
-        d = json.loads(r)
-        if d["n"] > before and d["big"]:
-            return d
+        snap = _snapshot(c, sid)
+        blocked = _refusal_reason(snap.get("text", ""))
+        if blocked:
+            return {"blocked": blocked}
+        conv = snap.get("conv")
+        if before_conv and conv and conv != before_conv:
+            drift_since = drift_since or time.time()
+            # Give the app a few seconds to settle onto its own conversation.
+            if time.time() - drift_since < 12:
+                continue
+            return {"drifted": conv, "expected": before_conv}
+        if expect_new_conv and not conv:
+            continue
+        fresh = _new_images(snap, before_keys)
+        if fresh:
+            return {"images": fresh, "conv": conv}
     return None
 
 
-def _grab(c, sid, before, outpath, poll):
-    """Export a newly added model image through a canvas into a PNG file.
+# The web app states a refusal in prose, so the driver matches the published
+# wordings. A miss is harmless: the wait simply continues to its timeout.
+REFUSAL_PATTERNS = (
+    ("quota", ("usage limit", "limit reached", "you've reached", "quota", "\u989d\u5ea6",
+               "\u4e0a\u9650", "\u5df2\u8fbe\u5230\u4e0a\u9650")),
+    ("sign-in", ("sign in", "\u767b\u5f55", "not available in your country")),
+    ("rate-limit", ("too many requests", "try again later", "\u7a0d\u540e\u518d\u8bd5")),
+)
 
-    Picks by element index rather than by "largest": the old turn's image may
-    be larger than the fresh one, and returning the first image after the
-    count grew is how a stale frame gets delivered. Retries until the export
-    succeeds and is not byte-identical to an existing sibling file.
+
+def _refusal_reason(text):
+    """Return a short category when the page text states a refusal, else None."""
+    lowered = (text or "").lower()
+    for category, needles in REFUSAL_PATTERNS:
+        for needle in needles:
+            if needle.lower() in lowered:
+                return category
+    return None
+
+
+def _grab(c, sid, want_keys, outpath, poll):
+    """Export exactly the images identified by `want_keys`, in order.
+
+    Matching by blob URL (not by "the largest" or "the last") is what keeps a
+    stale frame from being delivered: the caller already decided which images
+    are this generation's, and this only rasterizes those.
     """
     deadline = time.time() + poll
     while time.time() < deadline:
-        data = c.evaluate(sid, f"""
-        (async()=>{{const im=[...document.querySelectorAll('img')].filter({IMAGE_FILTER});
-        const fresh=im.slice({before}).filter(i=>i.naturalWidth>1000&&i.naturalHeight>600);
-        const img=fresh[fresh.length-1];
-        if(!img)return 'NO';
-        await img.decode().catch(()=>{{}});
-        if(!img.complete||!img.naturalWidth)return 'NOTREADY';
-        const cv=document.createElement('canvas');
-        cv.width=img.naturalWidth;cv.height=img.naturalHeight;
-        cv.getContext('2d').drawImage(img,0,0);
-        return cv.toDataURL('image/png');}})()""", await_promise=True)
-        if (data or "").startswith("data:image"):
-            payload = base64.b64decode(data.split(",", 1)[1])
-            if payload and _is_new_payload(payload, outpath):
-                os.makedirs(os.path.dirname(os.path.abspath(outpath)), exist_ok=True)
-                with open(outpath, "wb") as f:
-                    f.write(payload)
-                return len(payload)
+        for key in want_keys:
+            data = c.evaluate(sid, """
+            (async()=>{{const target=%s;
+            const img=[...document.querySelectorAll('model-response img')]
+              .find(i=>(i.src||'')===target);
+            if(!img)return 'NO';
+            await img.decode().catch(()=>{{}});
+            if(!img.complete||!img.naturalWidth)return 'NOTREADY';
+            const cv=document.createElement('canvas');
+            cv.width=img.naturalWidth;cv.height=img.naturalHeight;
+            cv.getContext('2d').drawImage(img,0,0);
+            return cv.toDataURL('image/png');}})()""" % json.dumps(key.split("|", 1)[0]), await_promise=True)
+            if (data or "").startswith("data:image"):
+                payload = base64.b64decode(data.split(",", 1)[1])
+                if payload and _is_new_payload(payload, outpath):
+                    os.makedirs(os.path.dirname(os.path.abspath(outpath)), exist_ok=True)
+                    with open(outpath, "wb") as f:
+                        f.write(payload)
+                    return len(payload)
         time.sleep(4)
     return 0
 
@@ -318,6 +389,45 @@ def _upload(c, sid, path):
     return True
 
 
+
+def _keys_of(got):
+    """Identity list for the images a successful poll reported."""
+    return [f"{i['src']}|{i['w']}x{i['h']}" for i in got.get("images", [])]
+
+
+def _failure_of(got, conv_field, conv_value):
+    """Translate a poll outcome into a failure object, or None when it succeeded."""
+    if got is None:
+        return {"ok": False, "error": "no new image appeared in the conversation", conv_field: conv_value}
+    if got.get("blocked"):
+        return {"ok": False,
+                "error": "the Gemini web app declined the request (%s); the account's image "
+                         "allowance for today is probably spent" % got["blocked"],
+                conv_field: conv_value}
+    if got.get("drifted"):
+        return {"ok": False,
+                "error": "the page switched to a different conversation (%s) while waiting; "
+                         "refusing to return an image that was not generated for this prompt"
+                         % got["drifted"],
+                conv_field: conv_value}
+    if not got.get("images"):
+        return {"ok": False, "error": "no new image appeared in the conversation", conv_field: conv_value}
+    return None
+
+
+def _on_conversation(c, sid, conv):
+    """Confirm the attached page really shows the requested conversation."""
+    for _ in range(10):
+        try:
+            url = c.evaluate(sid, "location.href") or ""
+        except Exception:
+            url = ""
+        if f"/app/{conv}" in url:
+            return True
+        time.sleep(1)
+    return False
+
+
 # ----------------------------------------------------------------- commands
 
 def cmd_conv(_args):
@@ -340,22 +450,26 @@ def cmd_new(args):
             return {"ok": False, "error": "Gemini page did not become ready; the profile is probably signed out",
                     "launched": launched}
         time.sleep(2)
-        before = _image_count(c, sid)
+        # A brand new chat has no conversation id yet, so `before_conv` is None
+        # and the app is expected to acquire one as the prompt is submitted.
+        before = _snapshot(c, sid)
+        before_keys = _image_keys(before)
         sent = _send(c, sid, args.prompt)
         if sent != "sent":
             return {"ok": False, "error": f"prompt not submitted: {sent}", "launched": launched}
-        got = _poll_image(c, sid, before, args.timeout)
-        if not got:
-            return {"ok": False, "error": "no new image appeared", "launched": launched}
-        size = _grab(c, sid, before, args.out, args.timeout)
+        got = _poll_image(c, sid, before_keys, before.get("conv"), args.timeout, expect_new_conv=True)
+        failure = _failure_of(got, "launched", launched)
+        if failure:
+            return failure
+        size = _grab(c, sid, _keys_of(got), args.out, args.timeout)
         if size <= 0:
             return {"ok": False, "error": "image could not be exported", "launched": launched}
-        final_url = c.evaluate(sid, "location.href") or ""
-        conv = final_url.split("/app/")[1].split("?")[0] if "/app/" in final_url else None
+        conv = got.get("conv")
         if conv:
             _write_conv(conv)
+        first = got["images"][0]
         return {"ok": True, "path": os.path.abspath(args.out), "bytes": size,
-                "width": max(w for w, _ in got["big"]), "height": max(h for _, h in got["big"]),
+                "width": first["w"], "height": first["h"],
                 "conversationId": conv, "launched": launched}
     finally:
         c.close()
@@ -376,24 +490,31 @@ def cmd_follow(args):
         if not _wait_ready(c, sid):
             return {"ok": False, "error": "Gemini page did not become ready"}
         time.sleep(2)
+        if not _on_conversation(c, sid, conv):
+            return {"ok": False,
+                    "error": f"the browser is not showing conversation {conv}; refusing to edit a "
+                             f"conversation that was not requested",
+                    "conversationId": conv}
         uploaded = False
         if args.upload:
             uploaded = _upload(c, sid, args.upload)
-        before = _image_count(c, sid)
+        before = _snapshot(c, sid)
+        before_keys = _image_keys(before)
         sent = _send(c, sid, args.prompt)
         if sent != "sent":
             return {"ok": False, "error": f"prompt not submitted: {sent}", "conversationId": conv}
-        got = _poll_image(c, sid, before, args.timeout)
-        if not got:
-            return {"ok": False, "error": "no new image appeared", "conversationId": conv}
-        size = _grab(c, sid, before, args.out, args.timeout)
+        got = _poll_image(c, sid, before_keys, conv, args.timeout, expect_new_conv=False)
+        failure = _failure_of(got, "conversationId", conv)
+        if failure:
+            return failure
+        size = _grab(c, sid, _keys_of(got), args.out, args.timeout)
         if size <= 0:
             return {"ok": False, "error": "image could not be exported", "conversationId": conv}
-        final_url = c.evaluate(sid, "location.href") or ""
-        new_conv = final_url.split("/app/")[1].split("?")[0] if "/app/" in final_url else conv
+        new_conv = got.get("conv") or conv
         _write_conv(new_conv)
+        first = got["images"][0]
         return {"ok": True, "path": os.path.abspath(args.out), "bytes": size,
-                "width": max(w for w, _ in got["big"]), "height": max(h for _, h in got["big"]),
+                "width": first["w"], "height": first["h"],
                 "conversationId": new_conv, "uploaded": uploaded}
     finally:
         c.close()
