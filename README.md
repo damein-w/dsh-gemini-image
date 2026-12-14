@@ -196,12 +196,24 @@ ordinary Gemini web page in a browser you control.
 
 Please read before using it on an account you care about:
 
-- **Terms of service.** Automating the Gemini web interface may conflict with
-  Google's Terms of Service. Whether that applies to your use, and what it
-  costs you, is your call and your responsibility.
-- **Account risk.** Automated browsers can trip anti-abuse checks. Use an
-  account you are comfortable risking; a throwaway Google account is the safe
-  choice.
+- **Terms of service — read this one.** Google's Terms of Service forbid
+  "using automated means to access content from any of our services in
+  violation of the machine-readable instructions on our web pages (for example,
+  `robots.txt` files that disallow crawling, training, or other activities)".
+  `https://gemini.google.com/robots.txt` contains `Disallow: /app/`, and that is
+  exactly the path this plugin drives. In plain reading, using this plugin
+  conflicts with those terms. Enforcement against individual, low-volume,
+  signed-in use is unlikely, but the documents are not ambiguous and the risk
+  is yours to accept.
+- **Account risk.** This is the risk that actually materialises. Automated
+  browsers trip anti-abuse checks: CAPTCHAs, silent rate limits, and in the
+  worst case account suspension. Use an account you are comfortable risking; a
+  throwaway Google account is the sane choice.
+- **A cleaner alternative.** If the compliance question matters to you, the
+  official Gemini API has a free tier and does not involve any of this — no
+  browser, no DOM, no `robots.txt`. This project exists because the web app
+  offers more generous image quota than the free API tier, not because the API
+  is impossible to use.
 - **Fragility.** The driver depends on the site's DOM and button labels. A
   redesign will break it without warning; nothing here is guaranteed to keep
   working.

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Gemini image generation",
-    "description": "Generate and edit images through the Gemini web app, as two agent tools: generate_image draws a new picture, edit_image continues the same conversation to change an existing one. Images appear in the conversation and are also saved under generated-images/. Free Gemini accounts have a daily image quota that Google adjusts often; when it is exhausted the web app refuses new requests and the tool reports that. Requires a one-time Google sign-in in a dedicated Chrome profile, Chrome/Chromium, and python3. Only the prompt text is sent to Gemini. Unofficial wrapper: not affiliated with or endorsed by Google, and automated use is subject to Google's Terms of Service.",
+    "description": "Generate and edit images through the Gemini web app, as two agent tools: generate_image draws a new picture, edit_image continues the same conversation to change an existing one. Images appear in the conversation and are also saved under generated-images/. Free Gemini accounts have a daily image quota that Google adjusts often; when it is exhausted the web app refuses new requests and the tool reports that. Requires a one-time Google sign-in in a dedicated Chrome profile, Chrome/Chromium, and python3. Only the prompt text is sent to Gemini. UNOFFICIAL AND LIKELY AGAINST GOOGLE'S TERMS: the Terms forbid automated access that ignores robots.txt, and gemini.google.com/robots.txt disallows /app/, which is the path this plugin drives. Your account is the thing at risk. The official Gemini API is the compliant alternative.",
     "detail": "docs/DETAIL.md"
   },
   "tools": {

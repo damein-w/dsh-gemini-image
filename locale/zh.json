@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Gemini 生图",
-    "description": "通过 Gemini 网页版生成和修改图片，提供两个工具：generate_image 画新图，edit_image 回到同一对话改已有图。图片直接显示在对话里，同时保存在 generated-images/ 下。免费 Gemini 账号有每日出图额度，Google 会经常调整；额度用完后网页版会拒绝新请求，工具会把该情况报出来。需要在独立 Chrome profile 里一次性登录 Google，并需要 Chrome/Chromium 和 python3。只有提示词会发送给 Gemini。这是非官方包装，与 Google 无关、未获其认可，自动化使用受 Google 服务条款约束。",
+    "description": "通过 Gemini 网页版生成和修改图片，提供两个工具：generate_image 画新图，edit_image 回到同一对话改已有图。图片直接显示在对话里，同时保存在 generated-images/ 下。免费 Gemini 账号有每日出图额度，Google 会经常调整；额度用完后网页版会拒绝新请求，工具会把该情况报出来。需要在独立 Chrome profile 里一次性登录 Google，并需要 Chrome/Chromium 和 python3。只有提示词会发送给 Gemini。注意：这是非官方包装，且很可能违反 Google 服务条款——条款禁止无视 robots.txt 的自动化访问，而 gemini.google.com/robots.txt 禁止了 /app/，正是本插件访问的路径。承担风险的是你的账号。需要合规请改用官方 Gemini API。",
     "detail": "docs/DETAIL.zh.md"
   },
   "tools": {
